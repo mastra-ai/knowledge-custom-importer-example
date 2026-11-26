@@ -1,0 +1,12 @@
+minimumReleaseAgeExclude:
+  - '@mastra/core@1.87.0-alpha.2'
+  - '@mastra/deployer@1.87.0-alpha.2'
+  - '@mastra/platform-workspace@1.14.1-alpha.0'
+  - '@mastra/platform@0.3.0-alpha.1'
+  - '@mastra/server@1.87.0-alpha.2'
+  - mastra@1.40.3-alpha.2
+allowBuilds:
+  '@google/genai': true
+  bufferutil: true
+  esbuild: true
+  protobufjs: true

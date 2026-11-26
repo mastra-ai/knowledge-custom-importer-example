@@ -1,0 +1,82 @@
+# Knowledge importer example: crawl a website
+
+A Mastra app with one custom Knowledge importer, for Mastra Platform. The
+importer, `site-crawl`, reads a website's `sitemap.xml` and keeps one Knowledge
+page per URL. By default it crawls the first 100 pages of the Mastra docs.
+
+- Pages nest by URL path: `/docs/agents/networks` lands under `/docs/agents`.
+- Links between crawled pages become Knowledge links.
+- Each pass fetches 20 pages and saves its place in the sitemap, so a stopped
+  run carries on from there. After the last URL the next run starts over and
+  refreshes the pages; unchanged pages write nothing.
+- No API keys: it reads public pages.
+
+Files:
+
+- `src/mastra/importers/site-crawl.ts`: the importer class.
+- `src/mastra/index.ts`: registers the importer on `PlatformKnowledge` and mounts
+  the run route `POST /_mastra/knowledge-importers/run`.
+- `scripts/`: a local check against a stand-in Knowledge API (not deployed).
+
+Versions: `@mastra/core` 1.87.0-alpha.2, `@mastra/platform` 0.3.0-alpha.1,
+`mastra` 1.40.3-alpha.2.
+
+## Settings
+
+Set these in Platform when you add the importer.
+
+| Setting      | Default                              | What it does                                  |
+| ------------ | ------------------------------------ | --------------------------------------------- |
+| `sitemapUrl` | `https://mastra.ai/docs/sitemap.xml` | The sitemap to read. A sitemap index works.   |
+| `pathPrefix` | `/docs`                              | Only URLs whose path starts with this.        |
+| `maxPages`   | `100`                                | The most pages to keep, 1 to 5000.            |
+
+## Install
+
+Use pnpm. `npm install` fails with `ERESOLVE`: npm does not let the prerelease
+`@mastra/core@1.87.0-alpha.2` satisfy `@mastra/platform`'s peer range
+`>=1.82.0-0 <2.0.0-0`. The committed `pnpm-lock.yaml` makes Platform's builder
+install with pnpm.
+
+`pnpm-workspace.yaml` lists the dependencies allowed to run install scripts
+(`allowBuilds`). pnpm 11 fails a non-interactive install with
+`ERR_PNPM_IGNORED_BUILDS` when a dependency's install script is not approved.
+If you add a dependency with an install script, add it there too
+(`pnpm approve-builds` does it for you).
+
+## Check it locally
+
+```sh
+pnpm install
+pnpm build
+pnpm check
+```
+
+`pnpm check` starts a stand-in Knowledge API (Core's own importer host over
+in-memory Knowledge) and the built server. It sends Platform's run trigger
+twice: the first run crawls 30 pages of the Mastra docs, the second re-reads
+them and writes nothing new. It needs internet access. The output ends with:
+
+```
+[check] after run 1: 30 pages, 29 nested under a parent page, 29 with links
+...
+[check] trigger without a run token answered 401
+[check] without Knowledge env: app boots, trigger answered 503
+[check] PASSED
+```
+
+Crawl another site with `SITEMAP_URL=… PATH_PREFIX=/ MAX_PAGES=20 pnpm check`.
+
+## Run it on Platform
+
+Your Knowledge project needs this app's Git repo linked to it.
+
+1. If the repo is not linked yet, link it under **Project Settings**, then push
+   to the server branch to deploy.
+2. Deploy after Knowledge is set up. The deploy then gets
+   `MASTRA_KNOWLEDGE_INSTANCE_ID`, `MASTRA_KNOWLEDGE_API_URL` and
+   `MASTRA_KNOWLEDGE_ACCESS_TOKEN`, and reports the importer at boot. If the
+   project had a deploy before Knowledge, redeploy it.
+3. In **Knowledge**, open **Importers**, click **Add importer**, and pick
+   **Website (sitemap crawl)** under **Source**. Change the settings if you
+   want, then click **Run now**.
