@@ -4,6 +4,8 @@ A Mastra app with one custom Knowledge importer, for Mastra Platform. The
 importer, `site-crawl`, reads a website's `sitemap.xml` and keeps one Knowledge
 page per URL. By default it crawls the first 100 pages of the Mastra docs.
 
+- Every page sits under one root page named after the site URL, without the
+  scheme: crawling `https://mastra.ai/docs` gives a root page `mastra.ai/docs`.
 - Pages nest by URL path: `/docs/agents/networks` lands under `/docs/agents`.
 - Links between crawled pages become Knowledge links.
 - Each pass fetches 20 pages and saves its place in the sitemap, so a stopped
@@ -17,6 +19,8 @@ Files:
 - `src/mastra/index.ts`: registers the importer on `PlatformKnowledge` and mounts
   the run route `POST /_mastra/knowledge-importers/run`.
 - `scripts/`: a local check against a stand-in Knowledge API (not deployed).
+- `tests/`: the importer's page tree, run through Core's importer runner on a
+  fake site (`pnpm test`, no internet needed).
 
 Versions: `@mastra/core` 1.87.0-alpha.2, `@mastra/platform` 0.3.0-alpha.1,
 `mastra` 1.40.3-alpha.2.
@@ -49,16 +53,17 @@ If you add a dependency with an install script, add it there too
 ```sh
 pnpm install
 pnpm build
+pnpm test
 pnpm check
 ```
 
 `pnpm check` starts a stand-in Knowledge API (Core's own importer host over
 in-memory Knowledge) and the built server. It sends Platform's run trigger
-twice: the first run crawls 30 pages of the Mastra docs, the second re-reads
+twice: the first run crawls 30 pages of the Mastra docs under the root page, the second re-reads
 them and writes nothing new. It needs internet access. The output ends with:
 
 ```
-[check] after run 1: 30 pages, 29 nested under a parent page, 29 with links
+[check] after run 1: 31 pages, 30 nested under a parent page, 29 with links
 ...
 [check] trigger without a run token answered 401
 [check] without Knowledge env: app boots, trigger answered 503

@@ -51,6 +51,10 @@ const up = async url => {
 await up(`${API}/pages`);
 await up(`${APP}/api`);
 
+// The importer puts every crawled page under one root page named after the site.
+const rootUrl = new URL(SETTINGS.pathPrefix || '/', SETTINGS.sitemapUrl);
+const ROOT_TITLE = `${rootUrl.host}${rootUrl.pathname.replace(/\/+$/, '')}`;
+
 const getJson = async path => (await fetch(`${API}${path}`)).json();
 const waitForRun = async n => {
   for (let i = 0; i < 600; i++) {
@@ -88,13 +92,15 @@ for (const run of [1, 2]) {
   );
   console.log(`[check] after run ${run}: ${pages.length} pages, ${nested} nested under a parent page, ${withLinks} with links`);
   for (const p of pages.slice(0, 8)) console.log(`[check]   ${'  '.repeat(p.depth - 1)}${p.name} (${p.chars} chars)`);
-  if (pages.length !== MAX_PAGES) fail(`expected ${MAX_PAGES} pages after run ${run}, got ${pages.length}`);
+  if (pages.length !== MAX_PAGES + 1) fail(`expected ${MAX_PAGES} pages plus the root after run ${run}, got ${pages.length}`);
+  const top = pages.filter(p => p.depth === 1).map(p => p.name);
+  if (top.length !== 1 || top[0] !== ROOT_TITLE) fail(`expected only "${ROOT_TITLE}" at the top, got ${JSON.stringify(top)}`);
   // The default crawl (the Mastra docs) has parent pages in its first 30; another site may not.
   if (run === 1 && !process.env.SITEMAP_URL && nested === 0) fail('no page nested under a parent');
-  const thin = pages.filter(p => p.chars < 100);
+  const thin = pages.filter(p => p.depth > 1 && p.chars < 100);
   if (thin.length) fail(`pages with almost no body: ${thin.map(p => `${p.name} (${p.chars})`).join(", ")}`);
 }
-const sample = (await getJson('/pages')).find(p => p.depth > 1);
+const sample = (await getJson('/pages')).find(p => p.depth > 2);
 if (sample) console.log(`[check] sample page "${sample.name}":\n${sample.body.slice(0, 400)}\n[check] …`);
 
 const bad = await fetch(`${APP}/_mastra/knowledge-importers/run`, { method: 'POST' });

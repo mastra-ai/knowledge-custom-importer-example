@@ -6,6 +6,7 @@ import { z } from 'zod';
 /**
  * Crawls a website from its sitemap and writes one Knowledge page per URL.
  *
+ * - Every page sits under one root page named after the site, e.g. "mastra.ai/docs".
  * - Pages nest by URL path: /docs/agents/networks lands under /docs/agents.
  * - Links between crawled pages become Knowledge links.
  * - The cursor is a position in the sitemap. Each pass fetches `PAGES_PER_PASS` pages and saves the
@@ -36,10 +37,19 @@ export class SiteCrawlImporter extends KnowledgeImporter({
     const start = Math.min(Number((await ctx.state.get('next')) ?? 0), urls.length);
     const batch = urls.slice(start, start + PAGES_PER_PASS);
 
+    // Upserted every pass so its children always have it as a parent. Unchanged, it writes nothing.
+    const root = siteRoot(ctx.settings);
+    await ctx.items.upsert({
+      sourceId: root.sourceId,
+      title: root.title,
+      body: `Pages crawled from ${root.url}.`,
+      parent: null,
+    });
+
     let done = 0;
     for (const url of batch) {
       if (ctx.signal.aborted) break;
-      await importPage(ctx, url, known);
+      await importPage(ctx, url, known, root.sourceId);
       done++;
     }
 
@@ -73,7 +83,12 @@ async function listUrls(ctx: KnowledgeImporterContext<Settings>): Promise<string
   return unique.sort((a, b) => depth(a) - depth(b)).slice(0, maxPages);
 }
 
-async function importPage(ctx: KnowledgeImporterContext<Settings>, url: string, known: Set<string>) {
+async function importPage(
+  ctx: KnowledgeImporterContext<Settings>,
+  url: string,
+  known: Set<string>,
+  rootId: string,
+) {
   const res = await ctx.fetch(url, { headers: { accept: 'text/html', 'user-agent': USER_AGENT } });
   // Gone at the source is a positive signal, so the page goes too. Other errors keep it as it is.
   if (res.status === 404 || res.status === 410) return ctx.items.remove(url);
@@ -112,7 +127,7 @@ async function importPage(ctx: KnowledgeImporterContext<Settings>, url: string, 
     title,
     ...(description && { description }),
     body: `Source: ${url}\n\n${body}`,
-    parent: parentOf(url, known),
+    parent: parentOf(url, known) ?? rootId,
     links: [...links].map(sourceId => ({ sourceId })),
     aliases: [url],
   });
@@ -130,7 +145,18 @@ function mainContent(root: HTMLElement): HTMLElement {
   return article && article.innerHTML.length > outer.innerHTML.length / 2 ? article : outer;
 }
 
-/** The nearest crawled URL above this one, or null for the binding's top. */
+/**
+ * The site root page: the sitemap's host plus `pathPrefix`, without the scheme or a trailing slash.
+ * Its source id is not a URL, so it never collides with a crawled page.
+ */
+function siteRoot({ sitemapUrl, pathPrefix }: Settings) {
+  const url = new URL(pathPrefix || '/', sitemapUrl);
+  const path = url.pathname.replace(/\/+$/, '');
+  const title = `${url.host}${path}`;
+  return { sourceId: `site-root:${title}`, title, url: `${url.origin}${path}` };
+}
+
+/** The nearest crawled URL above this one, or null when the page sits under the site root. */
 function parentOf(url: string, known: Set<string>): string | null {
   const u = new URL(url);
   const parts = u.pathname.split('/').filter(Boolean);
