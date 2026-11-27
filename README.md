@@ -6,6 +6,8 @@ page per URL. By default it crawls the first 100 pages of the Mastra docs.
 
 - Every page sits under one root page named after the site URL, without the
   scheme: crawling `https://mastra.ai/docs` gives a root page `mastra.ai/docs`.
+  Changing `sitemapUrl` or `pathPrefix` starts a new root; the old one stays
+  until you delete it.
 - Pages nest by URL path: `/docs/agents/networks` lands under `/docs/agents`.
 - Links between crawled pages become Knowledge links.
 - Each pass fetches 20 pages and saves its place in the sitemap, so a stopped

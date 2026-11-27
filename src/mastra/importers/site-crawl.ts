@@ -38,8 +38,9 @@ export class SiteCrawlImporter extends KnowledgeImporter({
     const batch = urls.slice(start, start + PAGES_PER_PASS);
 
     // Upserted every pass so its children always have it as a parent. Unchanged, it writes nothing.
+    // A sitemap with nothing under pathPrefix gets no root: there is nothing to put under it.
     const root = siteRoot(ctx.settings);
-    await ctx.items.upsert({
+    if (urls.length > 0) await ctx.items.upsert({
       sourceId: root.sourceId,
       title: root.title,
       body: `Pages crawled from ${root.url}.`,

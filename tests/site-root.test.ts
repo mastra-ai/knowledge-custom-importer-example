@@ -156,3 +156,15 @@ test('a trailing slash in pathPrefix does not reach the root title', async () =>
   assert.equal(t.named('example.com/docs').length, 1);
   assert.equal(t.parentName('Agents'), 'example.com/docs');
 });
+
+test('a sitemap with nothing under pathPrefix creates no root page', async () => {
+  const storage = new InMemoryStore();
+  const elsewhere = { ...binding, settings: { ...binding.settings, pathPrefix: '/guides' } };
+  const result = await knowledgeWith(storage, new SiteCrawlImporter(elsewhere)).importers!.run(binding.id);
+  assertSucceeded(result);
+  const t = await tree(storage);
+  assert.deepEqual(
+    t.pages.filter(p => p.parentId === t.container.id).map(p => p.name),
+    [],
+  );
+});
