@@ -11,17 +11,24 @@ import { z } from 'zod';
  * - Links between crawled pages become Knowledge links.
  * - The cursor is a position in the sitemap. Each pass fetches `PAGES_PER_PASS` pages and saves the
  *   position, so a run that stops (cancel, deadline, crash) carries on from there next time.
+ * - Up to `concurrency` pages of a pass are fetched and converted at once, but they reach the sink
+ *   in sitemap order, so the cursor and the page tree come out the same as fetching one at a time.
  * - After the last URL the cursor goes back to the start, so the next run refreshes every page.
  *   Unchanged pages write nothing.
  */
+const PAGES_PER_PASS = 20;
+// Pages fetched at once. On the Mastra docs a 20-page pass fetches in ~2.3 s one at a time, ~0.6 s at 8
+// and ~0.5 s at 20, while saving that pass on Platform takes ~20 s: past 8 only adds load on the site.
+const DEFAULT_CONCURRENCY = 8;
+
 const settings = z.object({
   sitemapUrl: z.string().url().default('https://mastra.ai/docs/sitemap.xml'),
   pathPrefix: z.string().default('/docs'),
   maxPages: z.number().int().min(1).max(5000).default(100),
+  concurrency: z.number().int().min(1).max(PAGES_PER_PASS).default(DEFAULT_CONCURRENCY),
 });
 type Settings = z.infer<typeof settings>;
 
-const PAGES_PER_PASS = 20;
 const MAX_BODY_CHARS = 200_000;
 const USER_AGENT = 'mastra-knowledge-site-crawl-example/1.0';
 
@@ -47,10 +54,13 @@ export class SiteCrawlImporter extends KnowledgeImporter({
       parent: null,
     });
 
+    const loads = loadInOrder(batch, ctx.settings.concurrency, url => loadPage(ctx, url, known, root.sourceId));
     let done = 0;
-    for (const url of batch) {
+    for (const load of loads) {
       if (ctx.signal.aborted) break;
-      await importPage(ctx, url, known, root.sourceId);
+      const page = await load;
+      if (page && 'remove' in page) await ctx.items.remove(page.remove);
+      else if (page) await ctx.items.upsert(page.item);
       done++;
     }
 
@@ -84,16 +94,50 @@ async function listUrls(ctx: KnowledgeImporterContext<Settings>): Promise<string
   return unique.sort((a, b) => depth(a) - depth(b)).slice(0, maxPages);
 }
 
-async function importPage(
+/**
+ * Starts `load` for every URL, at most `limit` at a time and in list order, and returns one promise
+ * per URL in the same order. A load that fails stops new loads from starting; the caller sees the
+ * error when it reaches that URL, and the URLs before it have loaded by then.
+ */
+function loadInOrder<T>(urls: string[], limit: number, load: (url: string) => Promise<T>): Promise<T>[] {
+  let next = 0;
+  const settle: { resolve: (v: T) => void; reject: (e: unknown) => void }[] = [];
+  const results = urls.map(() => new Promise<T>((resolve, reject) => settle.push({ resolve, reject })));
+  // The caller stops at the first failure and never awaits the rest; don't report those as unhandled.
+  for (const r of results) r.catch(() => {});
+  const worker = async () => {
+    while (next < urls.length) {
+      const i = next++;
+      try {
+        settle[i]!.resolve(await load(urls[i]!));
+      } catch (error) {
+        settle[i]!.reject(error);
+        // Nothing after a failure starts, so the URLs still waiting would never settle.
+        for (let j = next; j < urls.length; j++) settle[j]!.reject(error);
+        next = urls.length;
+      }
+    }
+  };
+  for (let w = 0; w < Math.min(limit, urls.length); w++) void worker();
+  return results;
+}
+
+type LoadedPage =
+  | { remove: string }
+  | { item: Parameters<KnowledgeImporterContext<Settings>['items']['upsert']>[0] }
+  | undefined;
+
+async function loadPage(
   ctx: KnowledgeImporterContext<Settings>,
   url: string,
   known: Set<string>,
   rootId: string,
-) {
+): Promise<LoadedPage> {
+  if (ctx.signal.aborted) return undefined;
   const res = await ctx.fetch(url, { headers: { accept: 'text/html', 'user-agent': USER_AGENT } });
   // Gone at the source is a positive signal, so the page goes too. Other errors keep it as it is.
-  if (res.status === 404 || res.status === 410) return ctx.items.remove(url);
-  if (!res.ok) return;
+  if (res.status === 404 || res.status === 410) return { remove: url };
+  if (!res.ok) return undefined;
   const html = await res.text();
 
   // parseNoneClosedTags: pages that leave a tag open still parse into a full tree.
@@ -123,15 +167,17 @@ async function importPage(
   }
   const body = NodeHtmlMarkdown.translate(main.innerHTML).trim().slice(0, MAX_BODY_CHARS);
 
-  await ctx.items.upsert({
-    sourceId: url,
-    title,
-    ...(description && { description }),
-    body: `Source: ${url}\n\n${body}`,
-    parent: parentOf(url, known) ?? rootId,
-    links: [...links].map(sourceId => ({ sourceId })),
-    aliases: [url],
-  });
+  return {
+    item: {
+      sourceId: url,
+      title,
+      ...(description && { description }),
+      body: `Source: ${url}\n\n${body}`,
+      parent: parentOf(url, known) ?? rootId,
+      links: [...links].map(sourceId => ({ sourceId })),
+      aliases: [url],
+    },
+  };
 }
 
 /**

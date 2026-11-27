@@ -36,6 +36,7 @@ Set these in Platform when you add the importer.
 | `sitemapUrl` | `https://mastra.ai/docs/sitemap.xml` | The sitemap to read. A sitemap index works.   |
 | `pathPrefix` | `/docs`                              | Only URLs whose path starts with this.        |
 | `maxPages`   | `100`                                | The most pages to keep, 1 to 5000.            |
+| `concurrency` | `8`                                 | Pages fetched at once, 1 to 20. Pages are still saved in sitemap order. |
 
 ## Install
 
