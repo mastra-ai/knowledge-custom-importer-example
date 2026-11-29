@@ -8,7 +8,12 @@ page per URL. By default it crawls the first 100 pages of the Mastra docs.
   scheme: crawling `https://mastra.ai/docs` gives a root page `mastra.ai/docs`.
   Changing `sitemapUrl` or `pathPrefix` starts a new root; the old one stays
   until you delete it.
-- Pages nest by URL path: `/docs/agents/networks` lands under `/docs/agents`.
+- Pages nest by URL path. The importer sends each page's path
+  (`['docs', 'agents', 'networks']`) and Knowledge places it there, so
+  `/docs/agents/networks` lands under `/docs/agents`. When the sitemap has no
+  `/docs/agents` page, Knowledge makes an empty `agents` folder for it. If that
+  page appears later, it takes the folder over and the pages under it stay put.
+  Folders stay when the pages under them go; you can delete them.
 - Links between crawled pages become Knowledge links.
 - Each pass fetches 20 pages and saves its place in the sitemap, so a stopped
   run carries on from there. After the last URL the next run starts over and
@@ -66,7 +71,7 @@ twice: the first run crawls 30 pages of the Mastra docs under the root page, the
 them and writes nothing new. It needs internet access. The output ends with:
 
 ```
-[check] after run 1: 31 pages, 30 nested under a parent page, 29 with links
+[check] after run 1: 31 pages, 30 nested under a parent page, 29 with links, 3 folders for missing segments (agents, auth, connections)
 ...
 [check] trigger without a run token answered 401
 [check] without Knowledge env: app boots, trigger answered 503

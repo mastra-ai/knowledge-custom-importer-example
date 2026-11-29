@@ -7,7 +7,9 @@ import { z } from 'zod';
  * Crawls a website from its sitemap and writes one Knowledge page per URL.
  *
  * - Every page sits under one root page named after the site, e.g. "mastra.ai/docs".
- * - Pages nest by URL path: /docs/agents/networks lands under /docs/agents.
+ * - Each page is sent with its URL path, and the host places it there: /docs/agents/networks lands
+ *   under /docs/agents. When /docs/agents isn't in the sitemap, the host makes an empty `agents`
+ *   folder for it, which the page takes over if it shows up later. Folders stay when they empty.
  * - Links between crawled pages become Knowledge links.
  * - The cursor is a position in the sitemap. Each pass fetches `PAGES_PER_PASS` pages and saves the
  *   position, so a run that stops (cancel, deadline, crash) carries on from there next time.
@@ -51,10 +53,10 @@ export class SiteCrawlImporter extends KnowledgeImporter({
       sourceId: root.sourceId,
       title: root.title,
       body: `Pages crawled from ${root.url}.`,
-      parent: null,
+      path: [root.title],
     });
 
-    const loads = loadInOrder(batch, ctx.settings.concurrency, url => loadPage(ctx, url, known, root.sourceId));
+    const loads = loadInOrder(batch, ctx.settings.concurrency, url => loadPage(ctx, url, known, root.title));
     let done = 0;
     for (const load of loads) {
       if (ctx.signal.aborted) break;
@@ -131,7 +133,7 @@ async function loadPage(
   ctx: KnowledgeImporterContext<Settings>,
   url: string,
   known: Set<string>,
-  rootId: string,
+  rootTitle: string,
 ): Promise<LoadedPage> {
   if (ctx.signal.aborted) return undefined;
   const res = await ctx.fetch(url, { headers: { accept: 'text/html', 'user-agent': USER_AGENT } });
@@ -173,7 +175,7 @@ async function loadPage(
       title,
       ...(description && { description }),
       body: `Source: ${url}\n\n${body}`,
-      parent: parentOf(url, known) ?? rootId,
+      path: [rootTitle, ...pathOf(url)],
       links: [...links].map(sourceId => ({ sourceId })),
       aliases: [url],
     },
@@ -203,16 +205,21 @@ function siteRoot({ sitemapUrl, pathPrefix }: Settings) {
   return { sourceId: `site-root:${title}`, title, url: `${url.origin}${path}` };
 }
 
-/** The nearest crawled URL above this one, or null when the page sits under the site root. */
-function parentOf(url: string, known: Set<string>): string | null {
-  const u = new URL(url);
-  const parts = u.pathname.split('/').filter(Boolean);
-  while (parts.length > 1) {
-    parts.pop();
-    const candidate = normalize(`${u.origin}/${parts.join('/')}`);
-    if (known.has(candidate)) return candidate;
-  }
-  return null;
+/**
+ * The URL's path segments, decoded: `/docs/agents/tools` → `['docs', 'agents', 'tools']`. The host
+ * places the page at that path under the site root and makes a folder for any segment no page has
+ * (here `agents`, when /docs/agents isn't in the sitemap). The site's home page (`/`) has no
+ * segments, so it gets `/`, which no URL segment can be.
+ */
+function pathOf(url: string): string[] {
+  const segments = new URL(url).pathname.split('/').filter(Boolean).map(segment => {
+    try {
+      return decodeURIComponent(segment);
+    } catch {
+      return segment;
+    }
+  });
+  return segments.length > 0 ? segments : ['/'];
 }
 
 async function fetchText(ctx: KnowledgeImporterContext<Settings>, url: string, accept: string) {

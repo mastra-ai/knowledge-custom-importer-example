@@ -85,19 +85,29 @@ for (const run of [1, 2]) {
   if (res.status !== 202) fail(`run ${run} trigger answered ${res.status}`);
   const result = await waitForRun(run);
   const pages = await getJson('/pages');
-  const nested = pages.filter(p => p.depth > 1).length;
+  // Folders the host made for URL segments with no page of their own (e.g. /docs/agents when the
+  // sitemap only lists /docs/agents/overview). They are empty and are not crawled pages.
+  const folders = pages.filter(p => p.depth > 1 && p.chars === 0);
+  const crawled = pages.filter(p => !folders.includes(p));
+  const nested = crawled.filter(p => p.depth > 1).length;
   const withLinks = pages.filter(p => /\]\(/.test(p.body ?? '')).length;
   console.log(
     `[check] run ${run} finished in ${((Date.now() - t0) / 1000).toFixed(1)}s: ${JSON.stringify(result)}`,
   );
-  console.log(`[check] after run ${run}: ${pages.length} pages, ${nested} nested under a parent page, ${withLinks} with links`);
+  console.log(
+    `[check] after run ${run}: ${crawled.length} pages, ${nested} nested under a parent page, ${withLinks} with links, ` +
+      `${folders.length} folders for missing segments (${folders.map(p => p.name).join(', ')})`,
+  );
   for (const p of pages.slice(0, 8)) console.log(`[check]   ${'  '.repeat(p.depth - 1)}${p.name} (${p.chars} chars)`);
-  if (pages.length !== MAX_PAGES + 1) fail(`expected ${MAX_PAGES} pages plus the root after run ${run}, got ${pages.length}`);
+  if (crawled.length !== MAX_PAGES + 1) fail(`expected ${MAX_PAGES} pages plus the root after run ${run}, got ${crawled.length}`);
+  if (run === 2 && (result.counts?.created !== 0 || result.counts?.updated !== 0 || result.counts?.moved !== 0)) {
+    fail(`run 2 should change nothing, got ${JSON.stringify(result.counts)}`);
+  }
   const top = pages.filter(p => p.depth === 1).map(p => p.name);
   if (top.length !== 1 || top[0] !== ROOT_TITLE) fail(`expected only "${ROOT_TITLE}" at the top, got ${JSON.stringify(top)}`);
   // The default crawl (the Mastra docs) has parent pages in its first 30; another site may not.
   if (run === 1 && !process.env.SITEMAP_URL && nested === 0) fail('no page nested under a parent');
-  const thin = pages.filter(p => p.depth > 1 && p.chars < 100);
+  const thin = crawled.filter(p => p.depth > 1 && p.chars < 100);
   if (thin.length) fail(`pages with almost no body: ${thin.map(p => `${p.name} (${p.chars})`).join(", ")}`);
 }
 const sample = (await getJson('/pages')).find(p => p.depth > 2);

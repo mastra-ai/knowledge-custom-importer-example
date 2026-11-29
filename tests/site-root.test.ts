@@ -154,7 +154,9 @@ test('a trailing slash in pathPrefix does not reach the root title', async () =>
   assertSucceeded(result);
   const t = await tree(storage);
   assert.equal(t.named('example.com/docs').length, 1);
-  assert.equal(t.parentName('Agents'), 'example.com/docs');
+  // "/docs/" leaves the /docs page itself out, so its segment becomes a folder the import makes.
+  assert.equal(t.parentName('Agents'), 'docs');
+  assert.equal(t.parentName('docs'), 'example.com/docs');
 });
 
 test('a sitemap with nothing under pathPrefix creates no root page', async () => {
