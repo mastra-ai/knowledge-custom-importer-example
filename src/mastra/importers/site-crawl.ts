@@ -1,4 +1,5 @@
 import { KnowledgeImporter, KnowledgeImporterSourceError, type KnowledgeImporterContext } from '@mastra/core/knowledge';
+import { assertKnowledgePageDescriptionWithinBound } from '@mastra/core/storage';
 import { NodeHtmlMarkdown } from 'node-html-markdown';
 import { type HTMLElement, parse } from 'node-html-parser';
 import { z } from 'zod';
@@ -178,7 +179,7 @@ async function loadPage(
     root.querySelector('title')?.text.split(' | ')[0]?.trim() ||
     new URL(url).pathname
   ).replace(/\s+/g, ' ');
-  const description = root.querySelector('meta[name="description"]')?.getAttribute('content')?.trim();
+  const description = fitDescription(root.querySelector('meta[name="description"]')?.getAttribute('content'));
 
   for (const el of main.querySelectorAll('script, style, nav, header, footer, aside, h1')) el.remove();
   const links = new Set<string>();
@@ -209,6 +210,32 @@ async function loadPage(
       aliases: [url],
     },
   };
+}
+
+/**
+ * A meta description cut to fit Core's page description limit (100 estimated tokens). Core refuses
+ * a longer one and fails the whole save, so one long description would stop every later run.
+ * Cuts at a word where it can, and checks with Core's own rule so the estimate can't disagree.
+ */
+export function fitDescription(raw: string | undefined): string | undefined {
+  const text = raw?.trim();
+  if (!text || fits(text)) return text || undefined;
+  let cut = text.slice(0, 400);
+  while (cut && !fits(`${cut}…`)) {
+    const shorter = cut.slice(0, Math.floor(cut.length * 0.9));
+    const space = shorter.lastIndexOf(' ');
+    cut = space > shorter.length / 2 ? shorter.slice(0, space) : shorter;
+  }
+  return `${cut.trimEnd()}…`;
+}
+
+function fits(text: string): boolean {
+  try {
+    assertKnowledgePageDescriptionWithinBound(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
