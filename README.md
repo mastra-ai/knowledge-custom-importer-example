@@ -79,7 +79,7 @@ them and writes nothing new. It needs internet access. The output ends with:
 [check] PASSED
 ```
 
-Crawl another site with `SITEMAP_URL=… PATH_PREFIX=/ MAX_PAGES=20 pnpm check`.
+Crawl another site with `SITEMAP_URL=… MAX_PAGES=20 pnpm check`.
 
 ## Run it on Platform
 
