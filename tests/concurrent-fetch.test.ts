@@ -53,7 +53,6 @@ async function harness(
   };
   const input = {
     sitemapUrl: SITEMAP,
-    pathPrefix: '/docs',
     ...(opts.concurrency !== undefined && { concurrency: opts.concurrency }),
   };
   const ctx = {
@@ -104,8 +103,7 @@ test('a pass fetches pages concurrently but hands them to the sink in sitemap or
   // The second pass resumes at the cursor and wraps it to 0 at the end.
   h.ops.length = 0;
   await h.importer.import(h.ctx);
-  // The end of a full pass also removes the root earlier versions named after host + pathPrefix.
-  assert.deepEqual(h.ops, [...sequential(PAGES.slice(20)), { op: 'remove', sourceId: 'site-root:example.com/docs' }]);
+  assert.deepEqual(h.ops, sequential(PAGES.slice(20)));
   assert.equal(h.state.get('next'), '0');
 });
 

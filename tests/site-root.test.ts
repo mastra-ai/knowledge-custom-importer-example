@@ -41,7 +41,7 @@ afterEach(() => {
 const binding = {
   id: 'cimp_site',
   target: 'docs:acme#site',
-  settings: { sitemapUrl: 'https://example.com/docs/sitemap.xml', pathPrefix: '/docs', maxPages: 100 },
+  settings: { sitemapUrl: 'https://example.com/docs/sitemap.xml', maxPages: 100 },
 };
 
 function knowledgeWith(storage: InMemoryStore, importer: NonNullable<ConstructorParameters<typeof Knowledge>[0]['importers']>[number]) {
@@ -89,7 +89,6 @@ test('a crawl puts every page under one root page named after the site host, and
   assert.equal(t1.parentName('Workflows'), 'Get started');
   assert.equal(t1.parentName('Agents'), 'Get started');
   assert.equal(t1.parentName('Tools'), 'Agents');
-  assert.equal(t1.named('Hello').length, 0, 'pages outside pathPrefix are not crawled');
 
   const second = await knowledge.importers!.run(binding.id);
   assertSucceeded(second);
@@ -145,30 +144,4 @@ test('a page gone at the source (404) is removed and the root stays', async () =
   assert.equal(t.named('Workflows').length, 0);
   assert.equal(t.named('example.com').length, 1);
   assert.equal(t.parentName('Get started'), 'example.com');
-});
-
-test('a trailing slash in pathPrefix leaves the prefix page out and keeps the host root', async () => {
-  const storage = new InMemoryStore();
-  const slashed = { ...binding, settings: { ...binding.settings, pathPrefix: '/docs/' } };
-  const result = await knowledgeWith(storage, new SiteCrawlImporter(slashed)).importers!.run(binding.id);
-  assertSucceeded(result);
-  const t = await tree(storage);
-  assert.equal(t.named('example.com').length, 1);
-  // "/docs/" leaves the /docs page itself out, so its segment becomes a folder the import makes.
-  assert.equal(t.parentName('Agents'), 'docs');
-  assert.equal(t.parentName('docs'), 'example.com');
-});
-
-test('a sitemap with nothing under pathPrefix fails the run and creates no root page', async () => {
-  const storage = new InMemoryStore();
-  const elsewhere = { ...binding, settings: { ...binding.settings, pathPrefix: '/guides' } };
-  const result = (await knowledgeWith(storage, new SiteCrawlImporter(elsewhere)).importers!.run(binding.id)) as {
-    outcome?: string;
-  };
-  assert.equal(result.outcome, 'failed', JSON.stringify(result));
-  const t = await tree(storage);
-  assert.deepEqual(
-    t.pages.filter(p => p.parentId === t.container.id).map(p => p.name),
-    [],
-  );
 });

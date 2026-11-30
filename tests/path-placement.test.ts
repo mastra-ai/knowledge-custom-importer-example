@@ -42,7 +42,7 @@ afterEach(() => {
 const binding = {
   id: 'cimp_site',
   target: 'docs:acme#site',
-  settings: { sitemapUrl: 'https://example.com/docs/sitemap.xml', pathPrefix: '/docs', maxPages: 100 },
+  settings: { sitemapUrl: 'https://example.com/docs/sitemap.xml', maxPages: 100 },
 };
 
 function knowledgeWith(storage: InMemoryStore, importer: NonNullable<ConstructorParameters<typeof Knowledge>[0]['importers']>[number]) {
@@ -129,49 +129,12 @@ test('a sitemap that lists children before their parents gives the same tree', a
   assert.equal(t.named('agents').length, 0, 'no folder when every page is in the sitemap');
 });
 
-test('pages the parent-based version of this importer saved move to their paths and keep their ids', async () => {
-  const storage = new InMemoryStore();
-  // What the importer did before it sent paths: a root page at the top, every page by `parent`.
-  class ByParent extends KnowledgeImporter({ id: 'site-crawl', label: 'by parent', settings: z.object({}).passthrough() }) {
-    async import(ctx: KnowledgeImporterContext) {
-      const root = 'site-root:example.com/docs';
-      await ctx.items.upsert({ sourceId: root, title: 'example.com/docs', body: 'Pages crawled from https://example.com/docs.', parent: null });
-      await ctx.items.upsert({ sourceId: 'https://example.com/docs', title: 'Get started', body: 'old', parent: root });
-      await ctx.items.upsert({ sourceId: 'https://example.com/docs/agents', title: 'Agents', body: 'old', parent: 'https://example.com/docs' });
-      await ctx.items.upsert({ sourceId: 'https://example.com/docs/agents/tools', title: 'Tools', body: 'old', parent: 'https://example.com/docs/agents' });
-    }
-  }
-  await run(knowledgeWith(storage, new ByParent(binding)));
-  const before = await tree(storage);
-  const ids = new Map(before.live.map(p => [p.name, p.id]));
-
-  const knowledge = knowledgeWith(storage, new SiteCrawlImporter(binding));
-  await run(knowledge);
-  const t = await tree(storage);
-  for (const name of ['Get started', 'Agents', 'Tools']) {
-    assert.equal(t.one(name).id, ids.get(name), `${name} keeps its page id`);
-  }
-  assert.equal(t.parentName('Tools'), 'Agents');
-  assert.equal(t.parentName('Get started'), 'example.com');
-  assert.equal(t.parentName('example.com'), 'site');
-  assert.equal(t.named('example.com/docs').length, 0, 'the old host + prefix root is gone once it is empty');
-  assert.equal(t.one('Agents').key, 'agents', 'the page now has its path segment as its key');
-
-  // A second run finds every page where its path says and writes nothing.
-  const versions = new Map(t.live.map(p => [p.id, p.version]));
-  await run(knowledge);
-  const again = await tree(storage);
-  assert.equal(again.live.length, t.live.length);
-  for (const p of again.live) assert.equal(p.version, versions.get(p.id), `${p.name} is not rewritten`);
-});
-
 test("the site's home page sits under the root page, not on it", async () => {
   PAGES['https://example.com/'] = page('Home');
   try {
     listed = ['https://example.com/', 'https://example.com/docs'];
     const storage = new InMemoryStore();
-    const whole = { ...binding, settings: { ...binding.settings, pathPrefix: '/' } };
-    await run(knowledgeWith(storage, new SiteCrawlImporter(whole)));
+    await run(knowledgeWith(storage, new SiteCrawlImporter(binding)));
     const t = await tree(storage);
     assert.equal(t.parentName('Home'), 'example.com');
     assert.equal(t.parentName('Get started'), 'example.com');
