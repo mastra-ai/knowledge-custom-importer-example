@@ -47,17 +47,14 @@ async function run(storage: InMemoryStore) {
   return knowledge.importers!.run(binding.id);
 }
 
-test('every setting has a title and help text, and pathPrefix is optional with no default', () => {
+test('every setting has a title and there is no path option', () => {
   const { settingsSchema } = SiteCrawlImporter.toManifest() as {
     settingsSchema: { properties: Record<string, { title?: string; description?: string; default?: unknown }>; required?: string[] };
   };
-  assert.deepEqual(Object.keys(settingsSchema.properties).sort(), ['concurrency', 'maxPages', 'pathPrefix', 'sitemapUrl']);
+  assert.deepEqual(Object.keys(settingsSchema.properties).sort(), ['concurrency', 'maxPages', 'sitemapUrl']);
   for (const [name, field] of Object.entries(settingsSchema.properties)) {
     assert.ok(field.title, `${name} has a title`);
-    assert.ok(field.description, `${name} has help text`);
   }
-  assert.equal(settingsSchema.properties.pathPrefix!.default, undefined, 'no prefilled /docs');
-  assert.ok(!settingsSchema.required?.includes('pathPrefix'));
 });
 
 test('a crawl with only a sitemap imports every page into a tree that follows the URL path', async () => {

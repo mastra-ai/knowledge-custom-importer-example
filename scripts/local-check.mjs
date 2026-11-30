@@ -14,7 +14,6 @@ const INSTANCE = 'ki_local_test';
 const MAX_PAGES = Number(process.env.MAX_PAGES ?? 30);
 const SETTINGS = {
   sitemapUrl: process.env.SITEMAP_URL ?? 'https://mastra.ai/docs/sitemap.xml',
-  ...(process.env.PATH_PREFIX && { pathPrefix: process.env.PATH_PREFIX }),
   maxPages: MAX_PAGES,
 };
 
@@ -52,7 +51,7 @@ await up(`${API}/pages`);
 await up(`${APP}/api`);
 
 // The importer puts every crawled page under one root page named after the site.
-const rootUrl = new URL(SETTINGS.pathPrefix || '/', SETTINGS.sitemapUrl);
+const rootUrl = new URL('/', SETTINGS.sitemapUrl);
 const ROOT_TITLE = `${rootUrl.host}${rootUrl.pathname.replace(/\/+$/, '')}`;
 
 const getJson = async path => (await fetch(`${API}${path}`)).json();

@@ -15,12 +15,8 @@ page per URL. By default it crawls the first 100 pages of the Mastra docs.
   page appears later, it takes the folder over and the pages under it stay put.
   Folders stay when the pages under them go; you can delete them.
 - Links between crawled pages become Knowledge links.
-- A run that finds no pages (a wrong sitemap URL, or a `pathPrefix` nothing is
-  under) fails with "The source couldn't find what the importer asked for", so
+- A run that finds no pages (a wrong sitemap URL) fails with "The source couldn't find what the importer asked for", so
   an empty import never looks like a success.
-- Earlier versions named the root after host plus `pathPrefix`
-  (`mastra.ai/docs`). After upgrading, the next full pass moves every page under
-  the host root, keeping page ids, and then removes that old, empty root.
 - Each pass fetches 20 pages and saves its place in the sitemap, so a stopped
   run carries on from there. After the last URL the next run starts over and
   refreshes the pages; unchanged pages write nothing.
@@ -45,7 +41,6 @@ Set these in Platform when you add the importer.
 | Setting      | Default                              | What it does                                  |
 | ------------ | ------------------------------------ | --------------------------------------------- |
 | `sitemapUrl` | `https://mastra.ai/docs/sitemap.xml` | The sitemap to read. A sitemap index works.   |
-| `pathPrefix` | none                                 | Optional. Only URLs whose path starts with this; leave it empty for the whole sitemap. |
 | `maxPages`   | `100`                                | The most pages to keep, 1 to 5000.            |
 | `concurrency` | `8`                                 | Pages fetched at once, 1 to 20. Pages are still saved in sitemap order. |
 

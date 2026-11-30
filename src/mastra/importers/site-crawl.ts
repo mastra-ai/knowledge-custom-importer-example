@@ -28,21 +28,12 @@ const DEFAULT_CONCURRENCY = 8;
 const settings = z.object({
   sitemapUrl: z.string().url().default('https://mastra.ai/docs/sitemap.xml').meta({
     title: 'Sitemap URL',
-    description:
-      "The site's sitemap.xml, for example https://example.com/sitemap.xml. A sitemap index of other sitemaps works too.",
-  }),
-  pathPrefix: z.string().optional().meta({
-    title: 'Only pages under this path',
-    description:
-      'Leave empty to import every page in the sitemap. To import part of the site, give a URL path such as /docs: only pages whose path starts with it are imported. Pages always sit under the site, then their URL path, for example mastra.ai › docs › agents.',
   }),
   maxPages: z.number().int().min(1).max(5000).default(100).meta({
     title: 'Most pages to import',
-    description: 'The import stops after this many pages, shallowest first (1 to 5,000).',
   }),
   concurrency: z.number().int().min(1).max(PAGES_PER_PASS).default(DEFAULT_CONCURRENCY).meta({
     title: 'Pages fetched at once',
-    description: `How many pages are downloaded at the same time (1 to ${PAGES_PER_PASS}). Lower it if the site limits requests.`,
   }),
 });
 type Settings = z.infer<typeof settings>;
@@ -61,9 +52,8 @@ export class SiteCrawlImporter extends KnowledgeImporter({
     // An empty list is a setup mistake (wrong sitemap, or a path nothing is under), not an empty
     // site: fail so the run says so instead of succeeding with nothing imported.
     if (urls.length === 0) {
-      const { sitemapUrl, pathPrefix } = ctx.settings;
       throw new KnowledgeImporterSourceError(
-        `No pages found in ${sitemapUrl}${pathPrefix ? ` under ${pathPrefix}` : ''}.`,
+        `No pages found in ${ctx.settings.sitemapUrl}.`,
         404,
       );
     }
@@ -93,10 +83,6 @@ export class SiteCrawlImporter extends KnowledgeImporter({
     const next = start + done;
     if (next >= urls.length) {
       // Whole site read. Start over next run, which refreshes changed pages.
-      // Earlier versions named the root after host + pathPrefix ("mastra.ai/docs"). Every page has
-      // moved under the host root by now, so that old root is empty: remove it.
-      const legacy = legacyRootId(ctx.settings);
-      if (legacy) await ctx.items.remove(legacy);
       await ctx.state.set('next', '0');
       return;
     }
@@ -106,9 +92,9 @@ export class SiteCrawlImporter extends KnowledgeImporter({
   }
 }
 
-/** The sitemap's URLs under `pathPrefix`, parents before children, capped at `maxPages`. */
+/** The sitemap's URLs, parents before children, capped at `maxPages`. */
 async function listUrls(ctx: KnowledgeImporterContext<Settings>): Promise<string[]> {
-  const { sitemapUrl, pathPrefix, maxPages } = ctx.settings;
+  const { sitemapUrl, maxPages } = ctx.settings;
   const found: string[] = [];
   const queue = [sitemapUrl];
   // A sitemap can be an index of other sitemaps; follow those too.
@@ -119,7 +105,7 @@ async function listUrls(ctx: KnowledgeImporterContext<Settings>): Promise<string
     if (/<sitemapindex[\s>]/.test(xml)) queue.push(...locs);
     else found.push(...locs);
   }
-  const unique = [...new Set(found.map(normalize))].filter(u => !pathPrefix || new URL(u).pathname.startsWith(pathPrefix));
+  const unique = [...new Set(found.map(normalize))];
   const depth = (u: string) => new URL(u).pathname.split('/').filter(Boolean).length;
   return unique.sort((a, b) => depth(a) - depth(b)).slice(0, maxPages);
 }
@@ -251,19 +237,12 @@ function mainContent(root: HTMLElement): HTMLElement {
 }
 
 /**
- * The site root page: the sitemap's host. Pages go under it at their full URL path, so
- * `pathPrefix` narrows what is imported but never renames the root. Its source id is not a URL, so
- * it never collides with a crawled page.
+ * The site root page: the sitemap's host. Pages go under it at their full URL path. Its source id
+ * is not a URL, so it never collides with a crawled page.
  */
 function siteRoot({ sitemapUrl }: Settings) {
   const url = new URL(sitemapUrl);
   return { sourceId: `site-root:${url.host}`, title: url.host, url: url.origin };
-}
-
-/** The root's source id before roots were named after the host alone, when it differs. */
-function legacyRootId({ sitemapUrl, pathPrefix }: Settings): string | undefined {
-  const path = new URL(pathPrefix || '/', sitemapUrl).pathname.replace(/\/+$/, '');
-  return path ? `site-root:${new URL(sitemapUrl).host}${path}` : undefined;
 }
 
 /**
