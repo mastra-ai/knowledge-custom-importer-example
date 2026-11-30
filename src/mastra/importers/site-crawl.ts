@@ -1,4 +1,4 @@
-import { KnowledgeImporter, type KnowledgeImporterContext } from '@mastra/core/knowledge';
+import { KnowledgeImporter, KnowledgeImporterSourceError, type KnowledgeImporterContext } from '@mastra/core/knowledge';
 import { NodeHtmlMarkdown } from 'node-html-markdown';
 import { type HTMLElement, parse } from 'node-html-parser';
 import { z } from 'zod';
@@ -6,7 +6,8 @@ import { z } from 'zod';
 /**
  * Crawls a website from its sitemap and writes one Knowledge page per URL.
  *
- * - Every page sits under one root page named after the site, e.g. "mastra.ai/docs".
+ * - Every page sits under one root page named after the site's host, e.g. "mastra.ai", then at its URL
+ *   path: /docs/agents is mastra.ai › docs › agents.
  * - Each page is sent with its URL path, and the host places it there: /docs/agents/networks lands
  *   under /docs/agents. When /docs/agents isn't in the sitemap, the host makes an empty `agents`
  *   folder for it, which the page takes over if it shows up later. Folders stay when they empty.
@@ -24,10 +25,24 @@ const PAGES_PER_PASS = 20;
 const DEFAULT_CONCURRENCY = 8;
 
 const settings = z.object({
-  sitemapUrl: z.string().url().default('https://mastra.ai/docs/sitemap.xml'),
-  pathPrefix: z.string().default('/docs'),
-  maxPages: z.number().int().min(1).max(5000).default(100),
-  concurrency: z.number().int().min(1).max(PAGES_PER_PASS).default(DEFAULT_CONCURRENCY),
+  sitemapUrl: z.string().url().default('https://mastra.ai/docs/sitemap.xml').meta({
+    title: 'Sitemap URL',
+    description:
+      "The site's sitemap.xml, for example https://example.com/sitemap.xml. A sitemap index of other sitemaps works too.",
+  }),
+  pathPrefix: z.string().optional().meta({
+    title: 'Only pages under this path',
+    description:
+      'Leave empty to import every page in the sitemap. To import part of the site, give a URL path such as /docs: only pages whose path starts with it are imported. Pages always sit under the site, then their URL path, for example mastra.ai › docs › agents.',
+  }),
+  maxPages: z.number().int().min(1).max(5000).default(100).meta({
+    title: 'Most pages to import',
+    description: 'The import stops after this many pages, shallowest first (1 to 5,000).',
+  }),
+  concurrency: z.number().int().min(1).max(PAGES_PER_PASS).default(DEFAULT_CONCURRENCY).meta({
+    title: 'Pages fetched at once',
+    description: `How many pages are downloaded at the same time (1 to ${PAGES_PER_PASS}). Lower it if the site limits requests.`,
+  }),
 });
 type Settings = z.infer<typeof settings>;
 
@@ -42,14 +57,22 @@ export class SiteCrawlImporter extends KnowledgeImporter({
 }) {
   async import(ctx: KnowledgeImporterContext<Settings>) {
     const urls = await listUrls(ctx);
+    // An empty list is a setup mistake (wrong sitemap, or a path nothing is under), not an empty
+    // site: fail so the run says so instead of succeeding with nothing imported.
+    if (urls.length === 0) {
+      const { sitemapUrl, pathPrefix } = ctx.settings;
+      throw new KnowledgeImporterSourceError(
+        `No pages found in ${sitemapUrl}${pathPrefix ? ` under ${pathPrefix}` : ''}.`,
+        404,
+      );
+    }
     const known = new Set(urls);
     const start = Math.min(Number((await ctx.state.get('next')) ?? 0), urls.length);
     const batch = urls.slice(start, start + PAGES_PER_PASS);
 
     // Upserted every pass so its children always have it as a parent. Unchanged, it writes nothing.
-    // A sitemap with nothing under pathPrefix gets no root: there is nothing to put under it.
     const root = siteRoot(ctx.settings);
-    if (urls.length > 0) await ctx.items.upsert({
+    await ctx.items.upsert({
       sourceId: root.sourceId,
       title: root.title,
       body: `Pages crawled from ${root.url}.`,
@@ -69,6 +92,10 @@ export class SiteCrawlImporter extends KnowledgeImporter({
     const next = start + done;
     if (next >= urls.length) {
       // Whole site read. Start over next run, which refreshes changed pages.
+      // Earlier versions named the root after host + pathPrefix ("mastra.ai/docs"). Every page has
+      // moved under the host root by now, so that old root is empty: remove it.
+      const legacy = legacyRootId(ctx.settings);
+      if (legacy) await ctx.items.remove(legacy);
       await ctx.state.set('next', '0');
       return;
     }
@@ -91,7 +118,7 @@ async function listUrls(ctx: KnowledgeImporterContext<Settings>): Promise<string
     if (/<sitemapindex[\s>]/.test(xml)) queue.push(...locs);
     else found.push(...locs);
   }
-  const unique = [...new Set(found.map(normalize))].filter(u => new URL(u).pathname.startsWith(pathPrefix));
+  const unique = [...new Set(found.map(normalize))].filter(u => !pathPrefix || new URL(u).pathname.startsWith(pathPrefix));
   const depth = (u: string) => new URL(u).pathname.split('/').filter(Boolean).length;
   return unique.sort((a, b) => depth(a) - depth(b)).slice(0, maxPages);
 }
@@ -145,10 +172,12 @@ async function loadPage(
   // parseNoneClosedTags: pages that leave a tag open still parse into a full tree.
   const root = parse(html, { parseNoneClosedTags: true });
   const main = mainContent(root);
-  const title =
+  // Collapsed: a heading split over lines ("every role\nis high-impact") makes a one-line name.
+  const title = (
     main.querySelector('h1')?.text.trim() ||
     root.querySelector('title')?.text.split(' | ')[0]?.trim() ||
-    new URL(url).pathname;
+    new URL(url).pathname
+  ).replace(/\s+/g, ' ');
   const description = root.querySelector('meta[name="description"]')?.getAttribute('content')?.trim();
 
   for (const el of main.querySelectorAll('script, style, nav, header, footer, aside, h1')) el.remove();
@@ -195,14 +224,19 @@ function mainContent(root: HTMLElement): HTMLElement {
 }
 
 /**
- * The site root page: the sitemap's host plus `pathPrefix`, without the scheme or a trailing slash.
- * Its source id is not a URL, so it never collides with a crawled page.
+ * The site root page: the sitemap's host. Pages go under it at their full URL path, so
+ * `pathPrefix` narrows what is imported but never renames the root. Its source id is not a URL, so
+ * it never collides with a crawled page.
  */
-function siteRoot({ sitemapUrl, pathPrefix }: Settings) {
-  const url = new URL(pathPrefix || '/', sitemapUrl);
-  const path = url.pathname.replace(/\/+$/, '');
-  const title = `${url.host}${path}`;
-  return { sourceId: `site-root:${title}`, title, url: `${url.origin}${path}` };
+function siteRoot({ sitemapUrl }: Settings) {
+  const url = new URL(sitemapUrl);
+  return { sourceId: `site-root:${url.host}`, title: url.host, url: url.origin };
+}
+
+/** The root's source id before roots were named after the host alone, when it differs. */
+function legacyRootId({ sitemapUrl, pathPrefix }: Settings): string | undefined {
+  const path = new URL(pathPrefix || '/', sitemapUrl).pathname.replace(/\/+$/, '');
+  return path ? `site-root:${new URL(sitemapUrl).host}${path}` : undefined;
 }
 
 /**

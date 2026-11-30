@@ -83,7 +83,7 @@ async function harness(
 // order, each written or removed in turn, then the cursor.
 function sequential(pass: string[], gone: string[] = [], failed: string[] = []): Op[] {
   return [
-    { op: 'upsert', sourceId: 'site-root:example.com/docs' },
+    { op: 'upsert', sourceId: 'site-root:example.com' },
     ...pass
       .filter(u => !failed.includes(u))
       .map(u => ({
@@ -104,7 +104,8 @@ test('a pass fetches pages concurrently but hands them to the sink in sitemap or
   // The second pass resumes at the cursor and wraps it to 0 at the end.
   h.ops.length = 0;
   await h.importer.import(h.ctx);
-  assert.deepEqual(h.ops, sequential(PAGES.slice(20)));
+  // The end of a full pass also removes the root earlier versions named after host + pathPrefix.
+  assert.deepEqual(h.ops, [...sequential(PAGES.slice(20)), { op: 'remove', sourceId: 'site-root:example.com/docs' }]);
   assert.equal(h.state.get('next'), '0');
 });
 

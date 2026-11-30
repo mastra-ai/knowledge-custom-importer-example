@@ -13,7 +13,7 @@
     "test": "node --experimental-strip-types --no-warnings --test tests/*.test.ts"
   },
   "dependencies": {
-    "@mastra/core": "1.87.0-alpha.2",
+    "@mastra/core": "1.87.0-alpha.13",
     "@mastra/platform": "0.3.0-alpha.1",
     "node-html-markdown": "2.0.0",
     "node-html-parser": "^6.1.13",

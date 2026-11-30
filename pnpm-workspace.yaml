@@ -1,5 +1,5 @@
 minimumReleaseAgeExclude:
-  - '@mastra/core@1.87.0-alpha.2'
+  - '@mastra/core@1.87.0-alpha.2 || 1.87.0-alpha.13'
   - '@mastra/deployer@1.87.0-alpha.2'
   - '@mastra/platform-workspace@1.14.1-alpha.0'
   - '@mastra/platform@0.3.0-alpha.1'

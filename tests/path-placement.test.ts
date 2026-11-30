@@ -82,7 +82,7 @@ test('a page whose parent URL is not in the sitemap nests under a folder named a
   assert.equal(t.parentName('agents'), 'Get started');
   assert.equal(t.one('agents').body ?? '', '', 'the folder the import made is empty');
   assert.deepEqual(t.children('Get started'), ['Workflows', 'agents']);
-  assert.equal(t.parentName('Get started'), 'example.com/docs');
+  assert.equal(t.parentName('Get started'), 'example.com');
 });
 
 test('when the missing page appears later, it takes its folder over and the children stay put', async () => {
@@ -148,11 +148,13 @@ test('pages the parent-based version of this importer saved move to their paths 
   const knowledge = knowledgeWith(storage, new SiteCrawlImporter(binding));
   await run(knowledge);
   const t = await tree(storage);
-  for (const name of ['example.com/docs', 'Get started', 'Agents', 'Tools']) {
+  for (const name of ['Get started', 'Agents', 'Tools']) {
     assert.equal(t.one(name).id, ids.get(name), `${name} keeps its page id`);
   }
   assert.equal(t.parentName('Tools'), 'Agents');
-  assert.equal(t.parentName('Get started'), 'example.com/docs');
+  assert.equal(t.parentName('Get started'), 'example.com');
+  assert.equal(t.parentName('example.com'), 'site');
+  assert.equal(t.named('example.com/docs').length, 0, 'the old host + prefix root is gone once it is empty');
   assert.equal(t.one('Agents').key, 'agents', 'the page now has its path segment as its key');
 
   // A second run finds every page where its path says and writes nothing.

@@ -14,7 +14,7 @@ const INSTANCE = 'ki_local_test';
 const MAX_PAGES = Number(process.env.MAX_PAGES ?? 30);
 const SETTINGS = {
   sitemapUrl: process.env.SITEMAP_URL ?? 'https://mastra.ai/docs/sitemap.xml',
-  pathPrefix: process.env.PATH_PREFIX ?? '/docs',
+  ...(process.env.PATH_PREFIX && { pathPrefix: process.env.PATH_PREFIX }),
   maxPages: MAX_PAGES,
 };
 

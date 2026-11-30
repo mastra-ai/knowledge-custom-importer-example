@@ -67,7 +67,7 @@ async function tree(storage: InMemoryStore) {
   return { pages, container, parentName, named: (name: string) => pages.filter(p => p.name === name) };
 }
 
-test('a crawl puts every page under one root page named after the site URL, and a rerun keeps it', async () => {
+test('a crawl puts every page under one root page named after the site host, and a rerun keeps it', async () => {
   const storage = new InMemoryStore();
   const knowledge = knowledgeWith(storage, new SiteCrawlImporter(binding));
 
@@ -75,17 +75,17 @@ test('a crawl puts every page under one root page named after the site URL, and 
   assertSucceeded(first);
   const t1 = await tree(storage);
 
-  const [root] = t1.named('example.com/docs');
+  const [root] = t1.named('example.com');
   assert.ok(root, `no root page; pages: ${t1.pages.map(p => p.name).join(', ')}`);
-  assert.equal(t1.named('example.com/docs').length, 1);
+  assert.equal(t1.named('example.com').length, 1);
   assert.equal(root.parentId, t1.container.id, 'root hangs off the binding container');
-  assert.match(root.body ?? '', /https:\/\/example\.com\/docs/);
+  assert.match(root.body ?? '', /https:\/\/example\.com\./);
   // The container holds the root and nothing else.
   assert.deepEqual(
     t1.pages.filter(p => p.parentId === t1.container.id).map(p => p.name),
-    ['example.com/docs'],
+    ['example.com'],
   );
-  assert.equal(t1.parentName('Get started'), 'example.com/docs');
+  assert.equal(t1.parentName('Get started'), 'example.com');
   assert.equal(t1.parentName('Workflows'), 'Get started');
   assert.equal(t1.parentName('Agents'), 'Get started');
   assert.equal(t1.parentName('Tools'), 'Agents');
@@ -94,8 +94,8 @@ test('a crawl puts every page under one root page named after the site URL, and 
   const second = await knowledge.importers!.run(binding.id);
   assertSucceeded(second);
   const t2 = await tree(storage);
-  const [root2] = t2.named('example.com/docs');
-  assert.equal(t2.named('example.com/docs').length, 1, 'no duplicate root');
+  const [root2] = t2.named('example.com');
+  assert.equal(t2.named('example.com').length, 1, 'no duplicate root');
   assert.equal(root2!.id, root.id, 'root keeps its id');
   assert.equal(root2!.version, root.version, 'root is not rewritten');
   assert.equal(t2.pages.length, t1.pages.length);
@@ -126,9 +126,9 @@ test('pages an earlier version left directly under the container move under the 
   const t = await tree(storage);
   assert.deepEqual(
     t.pages.filter(p => p.parentId === t.container.id).map(p => p.name),
-    ['example.com/docs'],
+    ['example.com'],
   );
-  assert.equal(t.parentName('Get started'), 'example.com/docs');
+  assert.equal(t.parentName('Get started'), 'example.com');
   assert.equal(t.parentName('Workflows'), 'Get started');
   for (const name of ['Get started', 'Workflows', 'Agents']) {
     assert.equal(t.named(name)[0]!.id, oldIds.get(name), `${name} keeps its page id when it moves`);
@@ -143,27 +143,29 @@ test('a page gone at the source (404) is removed and the root stays', async () =
   await knowledge.importers!.run(binding.id);
   const t = await tree(storage);
   assert.equal(t.named('Workflows').length, 0);
-  assert.equal(t.named('example.com/docs').length, 1);
-  assert.equal(t.parentName('Get started'), 'example.com/docs');
+  assert.equal(t.named('example.com').length, 1);
+  assert.equal(t.parentName('Get started'), 'example.com');
 });
 
-test('a trailing slash in pathPrefix does not reach the root title', async () => {
+test('a trailing slash in pathPrefix leaves the prefix page out and keeps the host root', async () => {
   const storage = new InMemoryStore();
   const slashed = { ...binding, settings: { ...binding.settings, pathPrefix: '/docs/' } };
   const result = await knowledgeWith(storage, new SiteCrawlImporter(slashed)).importers!.run(binding.id);
   assertSucceeded(result);
   const t = await tree(storage);
-  assert.equal(t.named('example.com/docs').length, 1);
+  assert.equal(t.named('example.com').length, 1);
   // "/docs/" leaves the /docs page itself out, so its segment becomes a folder the import makes.
   assert.equal(t.parentName('Agents'), 'docs');
-  assert.equal(t.parentName('docs'), 'example.com/docs');
+  assert.equal(t.parentName('docs'), 'example.com');
 });
 
-test('a sitemap with nothing under pathPrefix creates no root page', async () => {
+test('a sitemap with nothing under pathPrefix fails the run and creates no root page', async () => {
   const storage = new InMemoryStore();
   const elsewhere = { ...binding, settings: { ...binding.settings, pathPrefix: '/guides' } };
-  const result = await knowledgeWith(storage, new SiteCrawlImporter(elsewhere)).importers!.run(binding.id);
-  assertSucceeded(result);
+  const result = (await knowledgeWith(storage, new SiteCrawlImporter(elsewhere)).importers!.run(binding.id)) as {
+    outcome?: string;
+  };
+  assert.equal(result.outcome, 'failed', JSON.stringify(result));
   const t = await tree(storage);
   assert.deepEqual(
     t.pages.filter(p => p.parentId === t.container.id).map(p => p.name),
